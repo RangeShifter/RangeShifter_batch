@@ -7247,14 +7247,11 @@ int ReadTransferKernels(transferRules trfr, const landParams& paramsLand) {
 			}
 		transFile >> inStage >> inSex;
 
-		if (dem.repType == 0) {
-			if (sexKernels == 1 || sexKernels == 3) 
-				errorCode = 401;
-		}
-		else {
-			if (sexKernels == 2 || sexKernels == 3) 
-				errorCode = 403;
-		}
+		// sex-dependent kernels need sexual reproduction, stage-dependent kernels a stage structure
+		if (dem.repType == 0 && (sexKernels == 1 || sexKernels == 3))
+			errorCode = 401;
+		if (!dem.stageStruct && (sexKernels == 2 || sexKernels == 3))
+			errorCode = 403;
 
 		// RScore rejects invalid kernel means (exception); the values have already been read,
 		// so report the error and keep reading the file in step
@@ -7267,12 +7264,10 @@ int ReadTransferKernels(transferRules trfr, const landParams& paramsLand) {
 				break;
 
 			case 1: // sex-dependent
-			if (trfr.twinKern)
-			{
-				transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
-			}
-			else {
-				transFile >> kernParams.meanDist1; kernParams.meanDist2 = kernParams.meanDist1; 
+			// the file always has the columns meanDistI, meanDistII and ProbKernelI (thats what CheckTransferFile requires)
+			transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
+			if (!trfr.twinKern) {
+				kernParams.meanDist2 = kernParams.meanDist1;
 				kernParams.probKern1 = 1.0;
 			}
 			pSpecies->setSpKernTraits(0, inSex, kernParams, paramsLand.resol);
@@ -7280,26 +7275,20 @@ int ReadTransferKernels(transferRules trfr, const landParams& paramsLand) {
 				break;
 
 			case 2: // stage-dependent
-			if (trfr.twinKern)
-				{
-				transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
-				}
-				else {
-				transFile >> kernParams.meanDist1; kernParams.meanDist2 = kernParams.meanDist1; 
+			transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
+			if (!trfr.twinKern) {
+				kernParams.meanDist2 = kernParams.meanDist1;
 				kernParams.probKern1 = 1.0;
-				}
+			}
 			pSpecies->setSpKernTraits(inStage, 0, kernParams, paramsLand.resol);
 				break;
 
 			case 3: // sex- & stage-dependent
-			if (trfr.twinKern)
-				{
-				transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
-				}
-				else {
-				transFile >> kernParams.meanDist1; kernParams.meanDist2 = kernParams.meanDist1; 
+			transFile >> kernParams.meanDist1 >> kernParams.meanDist2 >> kernParams.probKern1;
+			if (!trfr.twinKern) {
+				kernParams.meanDist2 = kernParams.meanDist1;
 				kernParams.probKern1 = 1.0;
-				}
+			}
 			pSpecies->setSpKernTraits(inStage, inSex, kernParams, paramsLand.resol);
 				break;
 			} // end of switch (sexkernels)
