@@ -205,7 +205,7 @@ int ReadStageWeights(int);
 int ReadDemogLayers(int);
 int ReadEmigration();
 int ReadTransferFile(Landscape*);
-int ReadTransferKernels(transferRules, const landParams&);
+int ReadTransferKernels(transferRules, const landParams&, const bool);
 int ReadTransferSMS(transferRules, const landParams&);
 int ReadTransferCRW(transferRules, const landParams&);
 int ReadSettlement();

@@ -2756,6 +2756,8 @@ int CheckTransferFile(string indir)
 	int inGoalType, inMemSize, inBetaDispBias; float inGoalBias, inAlphaDispBias;
 	float meanDistI, meanDistII, ProbKernelI;
 	float mortProb, slope, inflPoint;
+	float perceptionAcc, maxRejections; // weighted dispersal kernel
+	map<int, float> maxRejectionsOfSim; // MaxRejections must be the same in all lines of a simulation
 	float morthab, mortmatrix;
 	int costhab, costmatrix;
 	float inStepLength, inStepCorr;
@@ -2790,6 +2792,8 @@ int CheckTransferFile(string indir)
 		bTransferFile >> header; if (header != "MortProb") errors++;
 		bTransferFile >> header; if (header != "Slope") errors++;
 		bTransferFile >> header; if (header != "InflPoint") errors++;
+		bTransferFile >> header; if (header != "PerceptionAcc") errors++;
+		bTransferFile >> header; if (header != "MaxRejections") errors++;
 		break;
 	} // end of negative exponential dispersal kernel
 
@@ -2909,6 +2913,22 @@ int CheckTransferFile(string indir)
 			// read remaining columns of the current record
 			bTransferFile >> meanDistI >> meanDistII >> ProbKernelI;
 			bTransferFile >> mortProb >> slope >> inflPoint;
+			bTransferFile >> perceptionAcc >> maxRejections;
+
+			// weighted dispersal kernel: perception accuracy per stage/sex line,
+			// MaxRejections for the whole species (identical in all lines of a simulation)
+			if (!(perceptionAcc >= 0.0 && perceptionAcc <= 1.0)) {
+				BatchError(whichFile, whichLine, 20, "PerceptionAcc"); errors++;
+			}
+			if (!(maxRejections >= 1.0) || maxRejections != (float)(int)maxRejections) {
+				BatchError(whichFile, whichLine, 11, "MaxRejections"); errors++;
+				batchLog << "(MaxRejections must be an integer)" << endl;
+			}
+			else if (maxRejectionsOfSim.contains(simNb) && maxRejectionsOfSim.at(simNb) != maxRejections) {
+				BatchError(whichFile, whichLine, 0, " "); errors++;
+				batchLog << "MaxRejections must be the same in all lines of a simulation" << endl;
+			}
+			else maxRejectionsOfSim[simNb] = maxRejections;
 
 			if (inIndVar != 0 && inIndVar != 1) {
 				BatchError(whichFile, whichLine, 1, "IndVar"); errors++;
@@ -7188,7 +7208,7 @@ int ReadTransferFile(Landscape* pLandscape)
 	switch (TransferType) {
 
 	case 0: // negative exponential dispersal kernel
-		error = ReadTransferKernels(trfr, paramsLand);
+		error = ReadTransferKernels(trfr, paramsLand, pLandscape->hasTransferMaps());
 		break; // end of negative exponential dispersal kernel
 
 	case 1: // SMS
@@ -7207,10 +7227,13 @@ int ReadTransferFile(Landscape* pLandscape)
 	return error;
 }
 
-int ReadTransferKernels(transferRules trfr, const landParams& paramsLand) {
+int ReadTransferKernels(transferRules trfr, const landParams& paramsLand, const bool hasTransferMaps) {
 
 	int inKernelType, inDistMort, inIndVar, simNb, inStageDep, inSexDep, inStage, inSex;
 	float flushMort;
+	trfrPerceptionParams percParams; // weighted dispersal kernel
+	trfrPerceptionRules percRules;
+	percRules.transferFile = hasTransferMaps;
 	int simNbFirstLine = 0;
 	stageParams stageStruct = pSpecies->getStageParams();
 	demogrParams dem = pSpecies->getDemogrParams();
@@ -7306,6 +7329,18 @@ int ReadTransferKernels(transferRules trfr, const landParams& paramsLand) {
 			}
 		else for (int i = 0; i < 3; i++) 
 			transFile >> flushMort;
+
+		// weighted dispersal kernel: perception accuracy follows the stage/sex dependence of the
+		// kernel; MaxRejections is the same in all lines (checked in CheckTransferFile)
+		transFile >> percParams.perceptionAcc >> percRules.maxRejections;
+		try {
+			pSpecies->setSpPerception(trfr.stgDep ? inStage : 0, trfr.sexDep ? inSex : 0, percParams);
+			if (isFirstLine) pSpecies->setPerceptionRules(percRules);
+		}
+		catch (const std::invalid_argument& e) {
+			cout << endl << "TransferFile, simulation " << simNb << ": " << e.what() << endl;
+			errorCode = 406;
+		}
 
 		if (isFirstLine) pSpecies->setTrfrRules(trfr);
 		isFirstLine = false;
