@@ -46,6 +46,8 @@ Authors: Greta Bocedi & Steve Palmer, University of Aberdeen
 #include <fstream>
 #include <algorithm>
 #include <regex>
+#include <climits>
+#include <cmath>
 using namespace std;
 
 #include "./RScore/Parameters.h"

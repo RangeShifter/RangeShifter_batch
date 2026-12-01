@@ -2815,8 +2815,9 @@ int CheckTransferFile(string indir)
 	int inGoalType, inMemSize, inBetaDispBias; float inGoalBias, inAlphaDispBias;
 	float meanDistI, meanDistII, ProbKernelI;
 	float mortProb, slope, inflPoint;
-	float perceptionAcc, maxRejections; // weighted dispersal kernel
-	map<int, float> maxRejectionsOfSim; // MaxRejections must be the same in all lines of a simulation
+	float perceptionAcc; // weighted dispersal kernel
+	double maxRejections; // integer in the model; read as double to report non-integer input clearly
+	map<int, double> maxRejectionsOfSim; // MaxRejections must be the same in all lines of a simulation
 	float morthab, mortmatrix;
 	int costhab, costmatrix;
 	float inStepLength, inStepCorr;
@@ -2979,9 +2980,9 @@ int CheckTransferFile(string indir)
 			if (!(perceptionAcc >= 0.0 && perceptionAcc <= 1.0)) {
 				BatchError(whichFile, whichLine, 20, "PerceptionAcc"); errors++;
 			}
-			if (!(maxRejections >= 1.0) || maxRejections != (float)(int)maxRejections) {
+			if (!(maxRejections >= 1.0 && maxRejections <= INT_MAX) || maxRejections != std::floor(maxRejections)) {
 				BatchError(whichFile, whichLine, 11, "MaxRejections"); errors++;
-				batchLog << "(MaxRejections must be an integer)" << endl;
+				batchLog << "(MaxRejections must be an integer between 1 and " << INT_MAX << ")" << endl;
 			}
 			else if (maxRejectionsOfSim.contains(simNb) && maxRejectionsOfSim.at(simNb) != maxRejections) {
 				BatchError(whichFile, whichLine, 0, " "); errors++;
