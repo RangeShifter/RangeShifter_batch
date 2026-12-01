@@ -84,6 +84,7 @@ rasterdata landraster;
 string parameterFile;
 string landFile;
 string name_landscape, name_patch, name_spatialdemog, name_dynland, name_sp_dist, gNameCostFile;
+string gNameTransferMapFile = "NULL"; // weighted dispersal kernel: transfer map of the current landscape
 string stageStructFile, transMatrix;
 string emigrationFile, transferFile, settleFile, geneticsFile, traitsFile, initialFile, managementFile, translocationFile, harvestingFile;
 string prevInitialIndsFile = " ";
@@ -1171,6 +1172,7 @@ int CheckLandFile(int landtype, string indir)
 		bLandFile >> header; if (header != "LandscapeFile") errors++;
 		bLandFile >> header; if (header != "PatchFile") errors++;
 		bLandFile >> header; if (header != "CostMapFile") errors++;
+		bLandFile >> header; if (header != "TransferMapFile") errors++;
 		bLandFile >> header; if (header != "SpatialDemogFile") errors++;
 		bLandFile >> header; if (header != "DynLandFile") errors++;
 		bLandFile >> header; if (header != "SpDistFile") errors++;
@@ -1324,6 +1326,19 @@ int CheckLandFile(int landtype, string indir)
 				}
 			}
 
+			// check transfer map filename (weighted dispersal kernel)
+			ftype = "TransferMapFile";
+			bLandFile >> gNameTransferMapFile;
+			if (gNameTransferMapFile != "NULL") {
+				if (gTransferType == 0) { // dispersal kernel
+					errors += CheckTransferMapRaster(ftype, indir + gNameTransferMapFile);
+				}
+				else {
+					BatchError(filetype, line, 0, " "); errors++;
+					batchLog << ftype << " must be NULL if transfer model is not a dispersal kernel" << endl;
+				}
+			}
+
 			// check spatially varying demography file
 			bLandFile >> intext;
 			if (intext == "NULL") {
@@ -1342,7 +1357,7 @@ int CheckLandFile(int landtype, string indir)
 				batchLog << "Checking " << ftype << " " << fname << endl;
 				bDynLandFile.open(fname.c_str());
 				if (bDynLandFile.is_open()) {
-					int something = CheckDynamicFile(indir, gNameCostFile);
+					int something = CheckDynamicFile(indir, gNameCostFile, gNameTransferMapFile);
 					if (something < 0) {
 						errors++;
 					}
@@ -1660,7 +1675,33 @@ int CheckSpatialDemogFile(string indir, string demogFilename, rasterdata landras
 		else return errors; // number of lines successfully read
 }
 
-int CheckDynamicFile(string indir, string costfile) {
+//---------------------------------------------------------------------------
+// Weighted dispersal kernel: check the header of a transfer map against the landscape.
+// The values (0-1, NoData = 0) are checked when the map is read (Landscape::readTransferMap).
+int CheckTransferMapRaster(const string& ftype, const string& fname) {
+	rasterdata tmapraster = CheckRasterFile(fname);
+	if (!tmapraster.ok) {
+		if (tmapraster.errors == -111) OpenError(ftype, fname);
+		else FormatError(fname, tmapraster.errors);
+		return 1;
+	}
+	if (tmapraster.cellsize != resolution) {
+		batchLog << gResolOfStr << ftype << " " << fname << gResolNotMatchStr << endl;
+		return 1;
+	}
+	if (tmapraster.ncols == landraster.ncols
+		&& tmapraster.nrows == landraster.nrows
+		&& tmapraster.cellsize == landraster.cellsize
+		&& (int)tmapraster.xllcorner == (int)landraster.xllcorner
+		&& (int)tmapraster.yllcorner == (int)landraster.yllcorner) {
+		batchLog << ftype << " headers OK: " << fname << endl;
+		return 0;
+	}
+	batchLog << gHeadersOfStr << ftype << " " << fname << gHeadersNotMatchStr << endl;
+	return 1;
+}
+
+int CheckDynamicFile(string indir, string costfile, string transfermapfile) {
 
 	string header, filename, fname, ftype, intext;
 	int change, prevchange, year, prevyear = 0;
@@ -1674,6 +1715,7 @@ int CheckDynamicFile(string indir, string costfile) {
 	bDynLandFile >> header; if (header != "LandChangeFile") errors++;
 	bDynLandFile >> header; if (header != "PatchChangeFile") errors++;
 	bDynLandFile >> header; if (header != "CostChangeFile") errors++;
+	bDynLandFile >> header; if (header != "TransferChangeFile") errors++;
 	bDynLandFile >> header; if (header != "SpatialDemogFile") errors++;
 
 	if (errors > 0) {
@@ -1824,6 +1866,23 @@ int CheckDynamicFile(string indir, string costfile) {
 						FormatError(fname, costchgraster.errors);
 				}
 			}
+		}
+
+		// check transfer map change filename (weighted dispersal kernel)
+		ftype = "TransferChangeFile";
+		bDynLandFile >> intext;
+		if (intext == "NULL") {
+			if (transfermapfile != "NULL") {
+				BatchError(filetype, line, 0, " "); errors++;
+				batchLog << ftype << " must be supplied to match TransferMapFile in LandFile" << endl;
+			}
+		}
+		else {
+			if (transfermapfile == "NULL") {
+				BatchError(filetype, line, 0, " "); errors++;
+				batchLog << ftype << " must be NULL to match LandFile " << endl;
+			}
+			else errors += CheckTransferMapRaster(ftype, indir + intext);
 		}
 
 		// Check spatial demographics filename
@@ -6058,11 +6117,12 @@ int ReadLandFile(Landscape* pLandscape)
 			ppLand.nHab = 2;
 		else 
 			ppLand.nHab = 1;
+		gNameTransferMapFile = "NULL"; // no transfer maps for artificial landscapes
 	}
 	else { // imported raster map
 		string inNHabPlaceholder; // no longer necessary to read no. of habitats from landFile
 		landfile >> ppLand.landNum >> inNHabPlaceholder >> name_landscape >> name_patch;
-		landfile >> gNameCostFile >> name_spatialdemog >> name_dynland >> name_sp_dist;
+		landfile >> gNameCostFile >> gNameTransferMapFile >> name_spatialdemog >> name_dynland >> name_sp_dist;
 		if (landtype == 2) 
 			ppLand.nHab = 1; // habitat quality landscape has one habitat class
 		if(gHasSpatialDemography)
@@ -6076,9 +6136,24 @@ int ReadLandFile(Landscape* pLandscape)
 }
 
 //---------------------------------------------------------------------------
+// Weighted dispersal kernel: text for the error codes of Landscape::readTransferMap()
+string TransferMapErrorText(const int code) {
+	switch (code) {
+	case 1: return "file cannot be opened";
+	case 2: return "invalid raster header";
+	case 3: return "extent differs from the landscape";
+	case 4: return "resolution differs from the landscape";
+	case 5: return "origin differs from the landscape";
+	case 6: return "value outside [0,1]";
+	case 7: return "too few values";
+	default: return "unknown error";
+	}
+}
+
 int ReadDynLandFile(Landscape* pLandscape) {
 
-	string landChangeFile, patchChangeFile, costChangeFile, spatialDemogFile;
+	string landChangeFile, patchChangeFile, costChangeFile, transferChangeFile, spatialDemogFile;
+	vector<string> transferChangeFiles; // weighted dispersal kernel
 	int changeNb;
 	int nbChanges = 0;
 	landChange chg;
@@ -6088,7 +6163,7 @@ int ReadDynLandFile(Landscape* pLandscape) {
 	dynLandIfs.open(pathToFile.c_str());
 	if (dynLandIfs.is_open()) {
 		string header;
-		int nbHeaders = 6;
+		int nbHeaders = 7;
 		for (int i = 0; i < nbHeaders; i++) 
 			dynLandIfs >> header;
 	}
@@ -6102,7 +6177,8 @@ int ReadDynLandFile(Landscape* pLandscape) {
 	dynLandIfs >> changeNb; // first change number
 	while (changeNb != -98765) {
 		chg.chgNb = changeNb;
-		dynLandIfs >> chg.chgYear >> landChangeFile >> patchChangeFile >> costChangeFile >> spatialDemogFile;
+		dynLandIfs >> chg.chgYear >> landChangeFile >> patchChangeFile >> costChangeFile >> transferChangeFile >> spatialDemogFile;
+		transferChangeFiles.push_back(transferChangeFile);
 		chg.pathHabFile = paramsSim->getDir(1) + landChangeFile;
 		chg.pathPatchFile = paramsSim->getDir(1) + patchChangeFile;
 		chg.pathCostFile = costChangeFile == "NULL" ? "none" 
@@ -6154,6 +6230,16 @@ int ReadDynLandFile(Landscape* pLandscape) {
 	if (usesCosts) {
 		pLandscape->recordCostChanges(0);
 		pLandscape->deleteCostsChgMatrix();
+	}
+	// weighted dispersal kernel: transfer map of each change (landscape change index i + 1)
+	for (int i = 0; i < nbChanges; i++) {
+		if (transferChangeFiles[i] == "NULL") continue;
+		const string fname = paramsSim->getDir(1) + transferChangeFiles[i];
+		const int tcode = pLandscape->readTransferMap((short)(i + 1), fname);
+		if (tcode != 0) {
+			cout << "Error reading TransferChangeFile " << fname << ": " << TransferMapErrorText(tcode) << endl;
+			return 72730 + tcode;
+		}
 	}
 	return 0;
 }
@@ -8298,6 +8384,15 @@ void RunBatch(int nSimuls, int nLandscapes)
 			if (landcode != 0) {
 				cout << "Error reading landscape" << endl;
 				landOK = false;
+			}
+			// weighted dispersal kernel: transfer map of the initial landscape
+			if (landOK && gNameTransferMapFile != "NULL") {
+				const string tname = paramsSim->getDir(1) + gNameTransferMapFile;
+				const int tcode = pLandscape->readTransferMap(0, tname);
+				if (tcode != 0) {
+					cout << "Error reading TransferMapFile " << tname << ": " << TransferMapErrorText(tcode) << endl;
+					landOK = false;
+				}
 			}
 			if (paramsLand.dynamic) {
 				landcode = ReadDynLandFile(pLandscape);
